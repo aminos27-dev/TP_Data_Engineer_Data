@@ -1,33 +1,29 @@
 # Modélisation des données de la compagnie aérienne
 
-Entre le 1er et le 2 septembre 2025, les deux fichiers contiennent les mêmes 80 aéroports, avec des informations identiques. Pour les vols, 419 identifiants sont présents les deux jours avec les mêmes caractéristiques. Deux vols apparaissent dans le second fichier et un vol du premier en est absent. Je prévois de conserver ce vol dans l’entrepôt en le marquant inactif afin que les réservations passées puissent toujours être reliées à leur vol.
+Une réservation est un événement daté. Elle constitue le **fait** que l’on compte ou dont on additionne le montant. Les passagers, les vols, les aéroports et les devises sont les **dimensions** qui donnent du contexte à cet événement.
 
-Les deux sources de passagers utilisent des noms de colonnes et des formats de date différents. Pour les réunir dans une même table, je vais harmoniser les noms des colonnes et convertir les dates de naissance dans un type commun.
+## Des exports bruts aux tables Silver
 
+La couche Bronze conserve les CSV bruts. En Silver, les référentiels sont chargés par **upsert**, ce qui ajoute les nouveaux identifiants et actualise les lignes déjà connues. Les réservations s’accumulent au fil des jours.
 
-## Exploration des passagers et des réservations
+| Source | Observations sur les exports | Chargement en Silver |
+| --- | --- | --- |
+| Aéroports | Les mêmes 80 aéroports figurent dans `init/` et dans les exports des 1er et 2 septembre 2025, avec les mêmes informations. | Upsert par `airport_id`. |
+| Vols | Entre le 1er et le 2 septembre, 419 fiches restent identiques, deux apparaissent et une disparaît. | Upsert par `flight_id`. |
+| Passagers | Le 1er septembre, les fichiers EN et FR ne partagent aucun identifiant. Entre le 1er et le 2, une fiche change dans chaque source. | Harmoniser les noms de colonnes, les dates de naissance et d’inscription et les valeurs de genre. Réunir les deux fichiers, puis faire l’upsert par `passenger_id`. |
+| Réservations | Les exports des 1er et 2 septembre contiennent chacun les réservations de leur journée. Aucun `booking_id` n’est commun aux deux fichiers. | Insérer les nouveaux `booking_id` et ignorer ceux déjà chargés. |
 
-Dans les fichiers de passagers EN et FR comparés, aucun identifiant de passager n’est commun aux deux sources.
+Après le chargement de `init/` et du 1er septembre, on attend **1 618 réservations distinctes** (480 initiales et 1 138 nouvelles). Rejouer un export de réservations ne crée aucun doublon. Ces comparaisons d’identifiants sont reproductibles avec le [script d’exploration des sources](analyses/exploration_sources.py).
 
-Le fichier de réservations du 1er septembre 2025 contient uniquement des réservations datées du 1er. Celui du 2 septembre contient uniquement des réservations datées du 2. Aucun `booking_id` n’apparaît dans les deux fichiers.
-Sur ces deux jours, on observe donc un export quotidien. En Silver, nous cumulerons les réservations et utiliserons `booking_id` pour éviter les doublons si une même journée est chargée deux fois.
+## Mises à jour et historique
 
+Chaque export d’aéroports et de vols décrit l’état complet de son référentiel pour la journée. Pour les passagers, cet état est obtenu en réunissant les fichiers EN et FR. Quand un identifiant disparaît du référentiel, sa ligne est conservée avec `is_active = FALSE` et la date de sa disparition dans `deleted_date`. Si l’identifiant réapparaît, la ligne est réactivée et `deleted_date` est remise à `NULL`.
 
-Le fichier du 1er septembre reprend les 80 aéroports de l’état initial. Il contient aussi 1 138 nouvelles réservations, toutes distinctes des 480 réservations initiales. Après ces deux chargements, on doit donc retrouver 1 618 réservations distinctes dans l’entrepôt.
-
-
-Nous supposons que les horaires de départ et d’arrivée sont exprimés dans le même référentiel horaire et que les vols durent moins de 24 heures. Une heure d’arrivée antérieure à l’heure de départ correspond donc à une arrivée le lendemain.
-
-
-Les tranches d’âge sont calculées à partir de l’âge révolu au 30 septembre 2025. Cette date fixe permet de reproduire l’analyse lors de chaque exécution.
-
+La réservation `B001511` du 1er septembre reste ainsi rattachée au vol `F0162`, désactivé le 2 septembre. Les dimensions gardent toutefois seulement la dernière valeur connue de chaque attribut. Si un vol change d’appareil, une analyse des réservations passées utilise sa dernière affectation connue. De même, un export qui corrige une réservation déjà chargée laisse sa première version en place.
 
 ## Modèle Gold
 
-Une ligne de `fact_booking` représente une réservation identifiée par `booking_id`.
-Les dimensions permettent de savoir qui a réservé, sur quel vol, depuis quel
-aéroport et dans quelle devise. Le taux de `dim_currency` permet de calculer
-`amount_eur` et d’additionner les montants dans une même monnaie.
+Dans ce schéma en étoile, `fact_booking` contient **une ligne par `booking_id`**. Chaque réservation est reliée au passager, au vol, à l’aéroport de départ et à la devise du paiement.
 
 ```mermaid
 erDiagram
@@ -37,19 +33,7 @@ erDiagram
     dim_currency  ||--o{ fact_booking : currency
 ```
 
-En Silver, chaque réservation est insérée une seule fois par `booking_id`.
-Les aéroports, les vols et les passagers sont mis à jour par identifiant.
-Lorsqu’un identifiant disparaît de l’export complet, sa ligne est conservée
-avec `is_active = FALSE` et la date de disparition dans `deleted_date`.
-Par exemple, la réservation `B001511` du 1er septembre reste reliée au vol
-`F0162`, devenu inactif le 2 septembre. Une limite du modèle est que les
-dimensions conservent la dernière valeur connue de chaque attribut. Si un vol
-change d’appareil, seule sa dernière affectation figure dans `dim_flight`.
-
-La table `agg_daily_airline_revenue` résume les réservations par date de
-réservation et par compagnie. Chaque ligne donne leur nombre et leur montant
-total en euros.
-
-
-[Voir le code des vérifications](analyses/exploration_sources.py)
-
+- `dim_flight` calcule la durée du vol en minutes (`duration_minutes`). Les horaires sont supposés exprimés dans le même référentiel horaire et les vols durent moins de 24 heures. Une heure d’arrivée antérieure à celle du départ indique donc une arrivée le lendemain.
+- `dim_passenger` classe les passagers par tranche d’âge (`age_group`) selon leur âge révolu au 30 septembre 2025. Cette date fixe rend le calcul reproductible.
+- `fact_booking` calcule `amount_eur` en multipliant le montant d’origine par le taux fixe `rate_to_eur` de `dim_currency`.
+- `agg_daily_airline_revenue` regroupe les réservations par date de réservation et par compagnie aérienne. Chaque ligne donne le nombre de réservations (`booking_count`) et leur montant total en euros (`revenue_eur`).

@@ -56,7 +56,29 @@ def ingest_silver(day: date = None, init: bool = False):
 
 def ingest_gold():
     # TODO : reconstruire la/les table(s) de gold avec les données booking à partir de silver_bookings. 
-    raise NotImplementedError
+    with get_connection() as con:
+        con.execute("BEGIN TRANSACTION")
+
+        con.execute("""
+            CREATE OR REPLACE TABLE fact_booking AS
+            SELECT b.*,
+                   b.amount * CAST(c.rate_to_eur AS DECIMAL(6, 2)) AS amount_eur
+            FROM silver_bookings AS b
+            LEFT JOIN dim_currency AS c ON b.currency = c.currency
+        """)
+
+        con.execute("""
+            CREATE OR REPLACE TABLE agg_daily_airline_revenue AS
+            SELECT b.booking_date,
+                   f.airline,
+                   COUNT(*) AS booking_count,
+                   SUM(b.amount_eur) AS revenue_eur
+            FROM fact_booking AS b
+            LEFT JOIN dim_flight AS f ON b.flight_id = f.flight_id
+            GROUP BY b.booking_date, f.airline
+        """)
+
+        con.execute("COMMIT")
 
 
 def init():

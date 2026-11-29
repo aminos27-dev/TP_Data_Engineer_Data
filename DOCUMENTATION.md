@@ -22,5 +22,34 @@ Nous supposons que les horaires de départ et d’arrivée sont exprimés dans l
 Les tranches d’âge sont calculées à partir de l’âge révolu au 30 septembre 2025. Cette date fixe permet de reproduire l’analyse lors de chaque exécution.
 
 
+## Modèle Gold
+
+Une ligne de `fact_booking` représente une réservation identifiée par `booking_id`.
+Les dimensions permettent de savoir qui a réservé, sur quel vol, depuis quel
+aéroport et dans quelle devise. Le taux de `dim_currency` permet de calculer
+`amount_eur` et d’additionner les montants dans une même monnaie.
+
+```mermaid
+erDiagram
+    dim_passenger ||--o{ fact_booking : passenger_id
+    dim_flight    ||--o{ fact_booking : flight_id
+    dim_airport   ||--o{ fact_booking : airport_id
+    dim_currency  ||--o{ fact_booking : currency
+```
+
+En Silver, chaque réservation est insérée une seule fois par `booking_id`.
+Les aéroports, les vols et les passagers sont mis à jour par identifiant.
+Lorsqu’un identifiant disparaît de l’export complet, sa ligne est conservée
+avec `is_active = FALSE` et la date de disparition dans `deleted_date`.
+Par exemple, la réservation `B001511` du 1er septembre reste reliée au vol
+`F0162`, devenu inactif le 2 septembre. Une limite du modèle est que les
+dimensions conservent la dernière valeur connue de chaque attribut. Si un vol
+change d’appareil, seule sa dernière affectation figure dans `dim_flight`.
+
+La table `agg_daily_airline_revenue` résume les réservations par date de
+réservation et par compagnie. Chaque ligne donne leur nombre et leur montant
+total en euros.
+
+
 [Voir le code des vérifications](analyses/exploration_sources.py)
 

@@ -16,5 +16,8 @@ Sur ces deux jours, on observe donc un export quotidien. En Silver, nous cumuler
 Le fichier du 1er septembre reprend les 80 aéroports de l’état initial. Il contient aussi 1 138 nouvelles réservations, toutes distinctes des 480 réservations initiales. Après ces deux chargements, on doit donc retrouver 1 618 réservations distinctes dans l’entrepôt.
 
 
+Nous supposons que les horaires de départ et d’arrivée sont exprimés dans le même référentiel horaire et que les vols durent moins de 24 heures. Une heure d’arrivée antérieure à l’heure de départ correspond donc à une arrivée le lendemain.
+
+
 [Voir le code des vérifications](analyses/exploration_sources.py)
 

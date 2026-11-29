@@ -90,7 +90,15 @@ def ingest_silver(day: date = None, init: bool = False):
 
 def ingest_gold():
     # TODO : reconstruire la/les table(s) de gold avec les données flights à partir de silver_flights
-    raise NotImplementedError
+    with get_connection() as con:
+        con.execute("""
+            CREATE OR REPLACE TABLE dim_flight AS
+            SELECT *,
+                   date_diff('minute', departure_time, arrival_time)
+                   + CASE WHEN arrival_time < departure_time THEN 1440 ELSE 0 END
+                   AS duration_minutes
+            FROM silver_flights
+        """)
 
 
 def init():

@@ -115,7 +115,31 @@ def ingest_silver(day: date = None, init: bool = False):
 
 def ingest_gold():
     # TODO : reconstruire la/les table(s) de gold avec les données passengers à partir de silver_passengers
-    raise NotImplementedError
+    date_reference = date(2025, 9, 30)
+
+    with get_connection() as con:
+        con.execute("""
+            CREATE OR REPLACE TABLE dim_passenger AS
+            WITH ages AS (
+                SELECT *,
+                       CASE WHEN birth_date <= ?
+                            THEN year(age(?, birth_date))
+                       END AS age_years
+                FROM silver_passengers
+            )
+            SELECT *,
+                   CASE
+                       WHEN age_years IS NULL THEN 'Inconnue'
+                       WHEN age_years < 18 THEN '0-17'
+                       WHEN age_years < 25 THEN '18-24'
+                       WHEN age_years < 35 THEN '25-34'
+                       WHEN age_years < 45 THEN '35-44'
+                       WHEN age_years < 55 THEN '45-54'
+                       WHEN age_years < 65 THEN '55-64'
+                       ELSE '65+'
+                   END AS age_group
+            FROM ages
+        """, [date_reference, date_reference])
 
 
 def init():

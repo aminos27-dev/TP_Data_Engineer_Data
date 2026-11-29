@@ -3,7 +3,8 @@
 (même structure que `ingest_airports.py`, à utiliser comme modèle).
 """
 from datetime import date
-from common import fetch_csv
+from common import fetch_csv, BRONZE_DIR, get_connection
+from pathlib import Path
 
 
 def ingest_bronze(day: date = None, init: bool = False):
@@ -18,12 +19,39 @@ def ingest_bronze(day: date = None, init: bool = False):
 
 def create_silver_table(con):
     # TODO : créer silver_bookings (colonnes du CSV source + insert_timestamp/update_timestamp, cf. ingest_airports.py).
-    raise NotImplementedError
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS silver_bookings (
+            booking_id VARCHAR PRIMARY KEY,
+            passenger_id VARCHAR,
+            flight_id VARCHAR,
+            airport_id VARCHAR,
+            seat_class VARCHAR,
+            amount DECIMAL(18, 2),
+            currency VARCHAR,
+            booking_date DATE,
+            booking_channel VARCHAR,
+            insert_timestamp TIMESTAMP,
+            update_timestamp TIMESTAMP
+        )
+    """)
 
 
 def ingest_silver(day: date = None, init: bool = False):
     # TODO : relire le fichier du jour depuis bronze/ et charger les lignes dans silver_bookings.
-    raise NotImplementedError
+    if init:
+        chemin = Path(BRONZE_DIR) / "init" / "bookings.csv"
+    else:
+        assert day is not None
+        chemin = Path(BRONZE_DIR) / "2025-09" / f"bookings_{day.isoformat()}.csv"
+
+    with get_connection() as con:
+        create_silver_table(con)
+        con.execute("""
+            INSERT INTO silver_bookings BY NAME
+            SELECT *, now() AS insert_timestamp, now() AS update_timestamp
+            FROM read_csv(?, all_varchar = true)
+            ON CONFLICT (booking_id) DO NOTHING
+        """, [str(chemin)])
 
 
 def ingest_gold():

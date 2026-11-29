@@ -67,15 +67,36 @@ def ingest_gold():
             LEFT JOIN dim_currency AS c ON b.currency = c.currency
         """)
 
+        # Préparer la première exécution et les bases créées avant les horodatages
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS agg_daily_airline_revenue (
+                booking_date DATE,
+                airline VARCHAR
+            )
+        """)
+        con.execute("""
+            ALTER TABLE agg_daily_airline_revenue
+            ADD COLUMN IF NOT EXISTS insert_timestamp TIMESTAMP
+        """)
+
         con.execute("""
             CREATE OR REPLACE TABLE agg_daily_airline_revenue AS
-            SELECT b.booking_date,
-                   f.airline,
-                   COUNT(*) AS booking_count,
-                   SUM(b.amount_eur) AS revenue_eur
-            FROM fact_booking AS b
-            LEFT JOIN dim_flight AS f ON b.flight_id = f.flight_id
-            GROUP BY b.booking_date, f.airline
+            WITH totaux AS (
+                SELECT b.booking_date,
+                       f.airline,
+                       COUNT(*) AS booking_count,
+                       SUM(b.amount_eur) AS revenue_eur
+                FROM fact_booking AS b
+                LEFT JOIN dim_flight AS f ON b.flight_id = f.flight_id
+                GROUP BY b.booking_date, f.airline
+            )
+            SELECT totaux.*,
+                   COALESCE(ancien.insert_timestamp, now()::TIMESTAMP) AS insert_timestamp,
+                   now()::TIMESTAMP AS update_timestamp
+            FROM totaux
+            LEFT JOIN agg_daily_airline_revenue AS ancien
+                ON totaux.booking_date IS NOT DISTINCT FROM ancien.booking_date
+               AND totaux.airline IS NOT DISTINCT FROM ancien.airline
         """)
 
         con.execute("COMMIT")

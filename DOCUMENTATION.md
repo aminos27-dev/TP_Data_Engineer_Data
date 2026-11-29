@@ -19,5 +19,8 @@ Le fichier du 1er septembre reprend les 80 aéroports de l’état initial. Il c
 Nous supposons que les horaires de départ et d’arrivée sont exprimés dans le même référentiel horaire et que les vols durent moins de 24 heures. Une heure d’arrivée antérieure à l’heure de départ correspond donc à une arrivée le lendemain.
 
 
+Les tranches d’âge sont calculées à partir de l’âge révolu au 30 septembre 2025. Cette date fixe permet de reproduire l’analyse lors de chaque exécution.
+
+
 [Voir le code des vérifications](analyses/exploration_sources.py)
 
